@@ -1,0 +1,49 @@
+# syntax=docker/sandbox-kit:3
+schemaVersion: "3"
+kind: mixin
+displayName: TuxGuitar build toolchain
+description: JDK, Maven, native library headers, and SWT bootstrap for building TuxGuitar
+
+capabilities:
+  - type: com.docker.sandbox/network-policy@1
+    config:
+      install:
+        allow:
+          - archive.ubuntu.com
+          - security.ubuntu.com
+          - ports.ubuntu.com
+          - download.eclipse.org
+          - archive.eclipse.org
+          - repo.maven.apache.org
+
+  - type: com.docker.sandbox/lifecycle@1
+    config:
+      install:
+        - description: Install JDK, Maven, and native build dependencies
+
+          env: [HTTP_PROXY, HTTPS_PROXY, NO_PROXY]
+          command: >-
+            apt-get update && apt-get install -y
+            build-essential wget unzip default-jdk maven
+            libwebkit2gtk-4.1-dev libfluidsynth-dev libjack-jackd2-dev
+            libasound2-dev liblilv-dev libsuil-dev qtbase5-dev
+
+        - description: Download and install SWT into the local Maven repo
+          user: "1000"
+          env: [HTTP_PROXY, HTTPS_PROXY, NO_PROXY, HOME, SSL_CERT_FILE]
+          command: |
+            set -e
+            # Java ignores SSL_CERT_FILE, so build a truststore from the CA bundle
+            mkdir -p /tmp/ts && cd /tmp/ts
+            csplit -z -s -f c- -b %03d.pem "$SSL_CERT_FILE" '/-----BEGIN CERTIFICATE-----/' '{*}'
+            for f in c-*.pem; do
+              keytool -importcert -noprompt -trustcacerts -storetype PKCS12 \
+                -keystore /tmp/ts/trust.p12 -storepass changeit \
+                -alias "$f" -file "$f" >/dev/null 2>&1 || true
+            done
+            export MAVEN_OPTS="-Djavax.net.ssl.trustStore=/tmp/ts/trust.p12 -Djavax.net.ssl.trustStorePassword=changeit -Djavax.net.ssl.trustStoreType=PKCS12"
+            mkdir -p /tmp/swt && cd /tmp/swt
+            wget https://download.eclipse.org/eclipse/downloads/drops4/R-4.37-202509050730/swt-4.37-gtk-linux-$(uname -m).zip
+            mkdir swt-4.37-gtk-linux-$(uname -m) && cd swt-4.37-gtk-linux-$(uname -m)
+            unzip ../swt-4.37-gtk-linux-$(uname -m).zip
+            mvn install:install-file -Dfile=swt.jar -DgroupId=org.eclipse.swt -DartifactId=org.eclipse.swt.gtk.linux -Dpackaging=jar -Dversion=4.37
