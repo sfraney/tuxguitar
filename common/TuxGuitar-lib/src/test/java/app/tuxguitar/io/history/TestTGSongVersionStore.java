@@ -205,7 +205,50 @@ public class TestTGSongVersionStore {
 
 			assertEquals("first", readContent(songFile));
 			assertEquals("second", readContent(TGSongVersionStore.snapshotFile(songFile, 2)));
-			assertEquals(2, TGSongVersionStore.listVersions(songFile).size());
+			assertEquals("third", readContent(TGSongVersionStore.snapshotFile(songFile, 3)));
+			assertEquals(3, TGSongVersionStore.listVersions(songFile).size());
+		} finally {
+			deleteDirectory(tempDir);
+		}
+	}
+
+	@Test
+	public void testSaveAfterRestoreContinuesLinearHistory() throws IOException {
+		File tempDir = createTempDir();
+		try {
+			File songFile = createSongFile(tempDir, "linear.tg", "version 1");
+			TGSongVersionStore.snapshotBeforeOverwrite(songFile);
+			writeContent(songFile, "version 2");
+			TGSongVersionStore.snapshotBeforeOverwrite(songFile);
+			writeContent(songFile, "current version");
+
+			TGSongVersionStore.restore(songFile, 1);
+			assertEquals("current version", readContent(TGSongVersionStore.snapshotFile(songFile, 3)));
+			assertEquals("version 1", readContent(songFile));
+
+			TGSongVersionStore.snapshotBeforeOverwrite(songFile);
+			writeContent(songFile, "edited restored version");
+
+			assertEquals("version 1", readContent(TGSongVersionStore.snapshotFile(songFile, 4)));
+			assertEquals("edited restored version", readContent(songFile));
+			assertEquals(4, TGSongVersionStore.listVersions(songFile).size());
+		} finally {
+			deleteDirectory(tempDir);
+		}
+	}
+
+	@Test
+	public void testRestoreDoesNotProceedWhenCurrentVersionCannotBeSnapshotted() throws IOException {
+		File tempDir = createTempDir();
+		try {
+			File songFile = createSongFile(tempDir, "backup-failure.tg", "version 1");
+			TGSongVersionStore.snapshotBeforeOverwrite(songFile);
+			writeContent(songFile, "current version");
+			File manifestTempFile = new File(TGSongVersionStore.versionsDir(songFile), TGSongVersionStore.MANIFEST_FILE_NAME + ".tmp");
+			Files.createDirectory(manifestTempFile.toPath());
+
+			assertThrows(IOException.class, () -> TGSongVersionStore.restore(songFile, 1));
+			assertEquals("current version", readContent(songFile));
 		} finally {
 			deleteDirectory(tempDir);
 		}
@@ -218,6 +261,8 @@ public class TestTGSongVersionStore {
 			File songFile = createSongFile(tempDir, "missing.tg", "first");
 
 			assertThrows(IOException.class, () -> TGSongVersionStore.restore(songFile, 1));
+			assertEquals("first", readContent(songFile));
+			assertTrue(TGSongVersionStore.listVersions(songFile).isEmpty());
 		} finally {
 			deleteDirectory(tempDir);
 		}

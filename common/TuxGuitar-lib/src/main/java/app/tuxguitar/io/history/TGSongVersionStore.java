@@ -26,16 +26,15 @@ import app.tuxguitar.io.base.TGFileFormatUtils;
  * next to the song itself.
  *
  * <p>For {@code /path/mysong.tg} the sidecar is {@code /path/.mysong.tg.versions}
- * holding {@code manifest.properties} plus one {@code NNNN.tg} per previous save.
- * A snapshot numbered {@code n} is the content the song file had right before it
- * was overwritten for the {@code n}-th time, so after a save the live file is
- * version {@code currentVersion} and snapshots {@code 1..currentVersion-1} are
- * the earlier saves.</p>
+ * holding {@code manifest.properties} plus one {@code NNNN.tg} per previous live-file
+ * state. A snapshot numbered {@code n} is the content of the live file immediately
+ * before the {@code n}-th save or restore overwrite. The current live file has no
+ * snapshot number until the next save or restore.</p>
  *
  * <p>Reads never write and never fail on a missing or corrupt manifest: the version
  * list and the current version are then derived from the snapshot files present.
- * The manifest is normalized and rewritten by {@link #snapshotBeforeOverwrite(File)},
- * which is the only method that writes.</p>
+ * The manifest is normalized and rewritten by {@link #snapshotBeforeOverwrite(File)}.
+ * Restores call that method before replacing the live file.</p>
  *
  * <p>This class is plain {@code java.io}/{@code java.nio}: no UI, no {@code TGContext},
  * no {@code java.time} (the Android build targets API 24 without desugaring).</p>
@@ -129,14 +128,19 @@ public class TGSongVersionStore {
 	}
 
 	/**
-	 * Replaces the given song file with one of its previous versions. Later snapshots
-	 * are left untouched: history stays append-only.
+	 * Replaces the given song file with one of its previous versions. The current file
+	 * is first saved as the next history snapshot so that restoring cannot discard it.
+	 * Later snapshots are left untouched: history stays append-only.
+	 *
+	 * @throws IOException if the requested version is missing or the current file could
+	 *                     not be snapshotted, in which case the restore is not performed
 	 */
 	public static void restore(File songFile, int version) throws IOException {
 		File snapshot = snapshotFile(songFile, version);
 		if( !snapshot.isFile() ) {
 			throw new IOException("Missing song version snapshot: " + snapshot.getAbsolutePath());
 		}
+		snapshotBeforeOverwrite(songFile);
 		Files.copy(snapshot.toPath(), songFile.toPath(), StandardCopyOption.REPLACE_EXISTING);
 	}
 
